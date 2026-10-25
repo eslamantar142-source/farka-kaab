@@ -72,6 +72,7 @@ td input{width:85px;text-align:center;}
     <button class="btn btn-sm" onclick="shiftDay(1)">يوم بعد ▶</button>
     <button class="btn btn-sm btn-acc" onclick="document.getElementById('day-pick').value=today();renderAll();">النهارده</button>
     <button class="btn btn-sm" onclick="openSettleReport()">📊 تقرير التصفيات</button>
+    <button class="btn btn-sm" onclick="openUnsettledPage()">📋 اللي ما صفوش</button>
     <button class="btn btn-sm" onclick="exportData()">📥 نسخة احتياطية</button>
     <label class="btn btn-sm" style="cursor:pointer;">📤 استعادة<input type="file" accept=".json" onchange="importData(event)" style="display:none"></label>
     <span id="sync-status" style="font-size:11px;color:var(--txt2);white-space:nowrap;">☁️ ...</span>
@@ -81,6 +82,43 @@ td input{width:85px;text-align:center;}
 <div id="app-day-hint" style="display:none;text-align:center;font-size:11px;color:var(--txt2);padding:4px 16px;">💡 غيّر التاريخ فوق لأي يوم جديد وهيفتحلك صفحة فاضية تلقائي لبياناته</div>
 
 <!-- ===== تقرير التصفيات (صفحة لوحدها محمية بباسورد) ===== -->
+<!-- ===== صفحة: اللي ما صفوش (دفتر يدوي) ===== -->
+<div id="unsettled-overlay" style="display:none;position:fixed;inset:0;background:var(--bg);z-index:600;padding:20px;overflow-y:auto;">
+  <div style="max-width:760px;margin:0 auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <div style="font-weight:800;font-size:17px;color:var(--acc);">📋 المناديب اللي ما صفوش</div>
+      <button class="btn btn-sm" onclick="closeUnsettledPage()">✖ قفل</button>
+    </div>
+    <div class="card">
+      <div class="card-title">+ تسجيل مندوب ما صفاش</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input type="text" id="us-name" placeholder="اسم المندوب" style="max-width:150px;" autocomplete="off">
+        <input type="date" id="us-date" style="max-width:150px;" autocomplete="off">
+        <input type="number" id="us-total" placeholder="الإجمالي كام" style="max-width:120px;" autocomplete="off">
+        <input type="number" id="us-paid" placeholder="تصفيته كام" style="max-width:120px;" autocomplete="off">
+        <input type="number" id="us-other" placeholder="فلوس تانية عليه" style="max-width:130px;" autocomplete="off">
+        <button class="btn btn-acc" onclick="addUnsettled()">إضافة</button>
+      </div>
+      <div style="font-size:11px;color:var(--txt2);margin-top:8px;">اليوم بيتكتب لوحده من التاريخ. "تصفيته" هي اللي دفعه، و"فلوس تانية عليه" لو عليه حاجة غير الإجمالي. المتبقي = الإجمالي − تصفيته + الفلوس التانية.</div>
+    </div>
+    <div class="stat-row">
+      <div class="stat-box"><div class="n" id="us-count" style="color:var(--red);">0</div><div class="l">لسه ما صفوش</div></div>
+      <div class="stat-box"><div class="n" id="us-remaining" style="color:var(--red);">0</div><div class="l">إجمالي المتبقي عليهم</div></div>
+    </div>
+    <div class="card">
+      <div class="twrap">
+        <table><thead><tr><th>التاريخ</th><th>اليوم</th><th>المندوب</th><th>الإجمالي</th><th>تصفيته</th><th>فلوس تانية عليه</th><th>المتبقي</th><th></th></tr></thead><tbody id="us-tb"></tbody></table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title" style="color:var(--green);">✓ اللي اتصفوا</div>
+      <div class="twrap">
+        <table><thead><tr><th>التاريخ</th><th>اليوم</th><th>المندوب</th><th>الإجمالي</th><th>اتصفى يوم</th><th></th></tr></thead><tbody id="us-done-tb"></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="settle-report-overlay" style="display:none;position:fixed;inset:0;background:var(--bg);z-index:600;padding:20px;overflow-y:auto;">
   <div style="max-width:480px;margin:0 auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
@@ -105,11 +143,11 @@ td input{width:85px;text-align:center;}
       <div class="card">
         <div class="card-title">الإجمالي يوم بيوم</div>
         <div class="twrap">
-          <table><thead><tr><th>اليوم</th><th>إجمالي التصفية</th></tr></thead><tbody id="settle-report-tb"></tbody></table>
+          <table><thead><tr><th>اليوم</th><th>☀️ نهار</th><th>🌙 ليل</th><th>الإجمالي</th></tr></thead><tbody id="settle-report-tb"></tbody></table>
         </div>
       </div>
       <div class="stat-row">
-        <div class="stat-box"><div class="n" id="settle-report-grand" style="color:var(--green);">0</div><div class="l">إجمالي كل التصفيات (تراكمي من أول ما بدأنا)</div></div>
+        <div class="stat-box"><div class="n" id="settle-report-grand" style="color:var(--green);">0</div><div class="l">إجمالي كل التصفيات (تراكمي من أول ما بدأنا)</div><div class="l" id="settle-report-grand-split" style="margin-top:4px;"></div></div>
       </div>
     </div>
   </div>
@@ -158,14 +196,25 @@ td input{width:85px;text-align:center;}
 
   <!-- ===== تصفية المناديب ===== -->
   <div class="card">
-    <div class="card-title">تصفية المناديب</div>
-    <button class="btn btn-acc" onclick="addRiderRow()" style="margin-bottom:10px;">+ إضافة صف</button>
+    <div class="card-title">☀️ تصفية المناديب (النهار)</div>
+    <button class="btn btn-acc" onclick="addRiderRow('day')" style="margin-bottom:10px;">+ إضافة صف</button>
     <div class="twrap">
       <table><thead><tr>
         <th>له فلوس</th><th>تصفيه</th><th></th><th>رقم الدرج</th><th>دين لينا</th><th>دين علينا</th><th></th>
       </tr></thead><tbody id="rider-tb"></tbody></table>
     </div>
-    <div style="text-align:left;margin-top:8px;font-weight:700;color:var(--acc);">الإجمالي: <span id="rider-total">0</span></div>
+    <div style="text-align:left;margin-top:8px;font-weight:700;color:var(--acc);">إجمالي النهار: <span id="rider-total">0</span></div>
+  </div>
+
+  <div class="card" style="border-color:var(--purple);">
+    <div class="card-title" style="color:var(--purple);">🌙 تصفية مناديب الليل</div>
+    <button class="btn btn-acc" onclick="addRiderRow('night')" style="margin-bottom:10px;">+ إضافة صف</button>
+    <div class="twrap">
+      <table><thead><tr>
+        <th>له فلوس</th><th>تصفيه</th><th></th><th>رقم الدرج</th><th>دين لينا</th><th>دين علينا</th><th></th>
+      </tr></thead><tbody id="rider-tb-night"></tbody></table>
+    </div>
+    <div style="text-align:left;margin-top:8px;font-weight:700;color:var(--purple);">إجمالي الليل: <span id="rider-total-night">0</span></div>
   </div>
 
   <div class="card">
@@ -278,6 +327,7 @@ function cloudPullOnce(){
       D.walletRows=cloud.walletRows||[];
       D.debts=cloud.debts||[];
       D.settleReportPass=cloud.settleReportPass||D.settleReportPass||'';
+      D.unsettled=cloud.unsettled||D.unsettled||[];
       suppressCloudPush=true;
       saveData();
       renderAll();
@@ -302,7 +352,7 @@ function cloudPush(){
   if(!ref)return;
   var payload={
     cashRows:D.cashRows,cashOpening:D.cashOpening,riderRows:D.riderRows,
-    walletRows:D.walletRows,debts:D.debts,settleReportPass:D.settleReportPass,
+    walletRows:D.walletRows,debts:D.debts,settleReportPass:D.settleReportPass,unsettled:D.unsettled,
     updatedAt:new Date().toISOString()
   };
   ref.set(payload).then(function(){
@@ -337,7 +387,7 @@ auth.onAuthStateChanged(function(user){
 });
 
 // ===== Data =====
-let D={cashRows:[], cashOpening:{}, riderRows:[], walletRows:[], debts:[], settleReportPass:''};
+let D={cashRows:[], cashOpening:{}, riderRows:[], walletRows:[], debts:[], settleReportPass:'', unsettled:[]};
 function loadData(){
   try{D.cashRows=JSON.parse(localStorage.getItem('hs_cash')||'[]');}catch(e){D.cashRows=[];}
   try{D.cashOpening=JSON.parse(localStorage.getItem('hs_cash_opening')||'{}');}catch(e){D.cashOpening={};}
@@ -345,6 +395,7 @@ function loadData(){
   try{D.walletRows=JSON.parse(localStorage.getItem('hs_wallet')||'[]');}catch(e){D.walletRows=[];}
   try{D.debts=JSON.parse(localStorage.getItem('hs_debts')||'[]');}catch(e){D.debts=[];}
   D.settleReportPass=localStorage.getItem('hs_settle_report_pass')||'';
+  try{D.unsettled=JSON.parse(localStorage.getItem('hs_unsettled')||'[]');}catch(e){D.unsettled=[];}
 }
 function saveData(){
   localStorage.setItem('hs_cash',JSON.stringify(D.cashRows));
@@ -353,6 +404,7 @@ function saveData(){
   localStorage.setItem('hs_wallet',JSON.stringify(D.walletRows));
   localStorage.setItem('hs_debts',JSON.stringify(D.debts));
   localStorage.setItem('hs_settle_report_pass',D.settleReportPass||'');
+  localStorage.setItem('hs_unsettled',JSON.stringify(D.unsettled||[]));
   scheduleCloudPush();
 }
 loadData();
@@ -495,11 +547,13 @@ function renderCash(){
 }
 
 // ===== تصفية المناديب =====
-function addRiderRow(){
+function riderShift(x){ return x.shift==='night'?'night':'day'; }
+function addRiderRow(shift){
+  shift=(shift==='night')?'night':'day';
   var d=curDay();
-  var existing=D.riderRows.filter(x=>x.date===d);
+  var existing=D.riderRows.filter(x=>x.date===d && riderShift(x)===shift);
   var nextIdx=existing.length?Math.max.apply(null,existing.map(x=>x.idx||0))+1:1;
-  D.riderRows.push({id:Date.now()+'_'+Math.random().toString(36).slice(2,6),date:d,idx:nextIdx,name:'',noteBox:'',cashCount:'',deinLena:'',deinAlena:''});
+  D.riderRows.push({id:Date.now()+'_'+Math.random().toString(36).slice(2,6),date:d,shift:shift,idx:nextIdx,name:'',noteBox:'',cashCount:'',deinLena:'',deinAlena:''});
   saveData();
   renderRiders();
   renderUnsettledRiders();
@@ -521,23 +575,14 @@ function deleteRiderRow(id){
 }
 function recalcRiderTotal(){
   var d=curDay();
-  var rows=D.riderRows.filter(x=>x.date===d);
-  var total=0;
-  rows.forEach(function(x){ total += parseFloat(x.cashCount)||0; });
-  var totEl=document.getElementById('rider-total');
-  if(totEl) totEl.textContent=total;
+  var t={day:0,night:0};
+  D.riderRows.filter(x=>x.date===d).forEach(function(x){ t[riderShift(x)] += parseFloat(x.cashCount)||0; });
+  var a=document.getElementById('rider-total'), n=document.getElementById('rider-total-night');
+  if(a) a.textContent=t.day;
+  if(n) n.textContent=t.night;
 }
-function renderRiders(){
-  var d=curDay();
-  var rows=D.riderRows.filter(x=>x.date===d).sort((a,b)=>(a.idx||0)-(b.idx||0));
-  var tb=document.getElementById('rider-tb');
-  if(!rows.length){
-    tb.innerHTML='<tr><td colspan="7" class="empty">لسه مفيش صفوف — دوس "+ إضافة صف"</td></tr>';
-    document.getElementById('rider-total').textContent='0';
-    return;
-  }
-  tb.innerHTML=rows.map(function(x){
-    return `<tr>
+function riderRowHtml(x){
+  return `<tr>
       <td style="font-weight:700;color:var(--acc);">${x.idx}</td>
       <td><input type="text" value="${x.name||''}" placeholder="اسم المندوب" oninput="updateRiderCell('${x.id}','name',this.value)"></td>
       <td><input type="text" value="${x.noteBox||''}" style="width:70px;" oninput="updateRiderCell('${x.id}','noteBox',this.value)"></td>
@@ -546,7 +591,15 @@ function renderRiders(){
       <td><input type="text" value="${x.deinAlena||''}" placeholder="—" oninput="updateRiderCell('${x.id}','deinAlena',this.value)"></td>
       <td><button class="btn btn-sm btn-red" onclick="deleteRiderRow('${x.id}')">حذف</button></td>
     </tr>`;
-  }).join('');
+}
+function renderRiders(){
+  var d=curDay();
+  ['day','night'].forEach(function(sh){
+    var rows=D.riderRows.filter(x=>x.date===d && riderShift(x)===sh).sort((a,b)=>(a.idx||0)-(b.idx||0));
+    var tb=document.getElementById(sh==='night'?'rider-tb-night':'rider-tb');
+    if(!tb)return;
+    tb.innerHTML=rows.length?rows.map(riderRowHtml).join(''):'<tr><td colspan="7" class="empty">لسه مفيش صفوف — دوس "+ إضافة صف"</td></tr>';
+  });
   recalcRiderTotal();
 }
 function renderUnsettledRiders(){
@@ -560,7 +613,7 @@ function renderUnsettledRiders(){
   }
   wrap.innerHTML=unsettled.map(function(x){
     return `<div style="display:flex;justify-content:space-between;align-items:center;background:var(--surf2);border-radius:8px;padding:10px 14px;">
-      <div><span style="font-weight:700;">${x.name}</span> <span style="color:var(--txt2);font-size:12px;">— من يوم ${x.date}</span></div>
+      <div><span style="font-weight:700;">${x.name}</span>${riderShift(x)==='night'?' <span style="color:var(--purple);font-size:12px;">🌙 ليل</span>':''} <span style="color:var(--txt2);font-size:12px;">— من يوم ${x.date}</span></div>
       <button class="btn btn-sm btn-red" onclick="deleteRiderRow('${x.id}')">مسح</button>
     </div>`;
   }).join('');
@@ -590,6 +643,8 @@ function importData(e){
       localStorage.setItem('hs_wallet',JSON.stringify(D.walletRows));
       localStorage.setItem('hs_debts',JSON.stringify(D.debts));
       localStorage.setItem('hs_settle_report_pass',D.settleReportPass||'');
+      if(!D.unsettled)D.unsettled=[];
+      localStorage.setItem('hs_unsettled',JSON.stringify(D.unsettled));
       renderAll();
       // بنرفع على السحابة فورًا من غير تأخير، عشان لو قفلت الصفحة بسرعة ماتضيعش الاستعادة
       clearTimeout(cloudPushTimer);
@@ -599,6 +654,86 @@ function importData(e){
   };
   reader.readAsText(file);
   e.target.value='';
+}
+
+// ===== صفحة: اللي ما صفوش =====
+var AR_DAYS=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+function arDay(dateStr){
+  var d=new Date(dateStr+'T00:00:00');
+  return isNaN(d.getTime())?'':AR_DAYS[d.getDay()];
+}
+function usEsc(v){ return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+function openUnsettledPage(){
+  document.getElementById('unsettled-overlay').style.display='block';
+  var dt=document.getElementById('us-date'); if(dt&&!dt.value) dt.value=today();
+  renderUnsettledPage();
+}
+function closeUnsettledPage(){
+  document.getElementById('unsettled-overlay').style.display='none';
+}
+function addUnsettled(){
+  var name=(document.getElementById('us-name').value||'').trim();
+  var date=document.getElementById('us-date').value||today();
+  var total=parseFloat(document.getElementById('us-total').value)||0;
+  var paid=parseFloat(document.getElementById('us-paid').value)||0;
+  var other=parseFloat(document.getElementById('us-other').value)||0;
+  if(!name){ toast('اكتب اسم المندوب','var(--red)'); return; }
+  if(!D.unsettled) D.unsettled=[];
+  D.unsettled.push({id:Date.now()+'_'+Math.random().toString(36).slice(2,6),name:name,date:date,total:total,paid:paid,other:other,done:false,doneAt:''});
+  saveData();
+  document.getElementById('us-name').value='';
+  document.getElementById('us-total').value='';
+  document.getElementById('us-paid').value='';
+  document.getElementById('us-other').value='';
+  renderUnsettledPage();
+  toast('اتسجل ✓');
+}
+function updateUnsettled(id,field,val){
+  var e=(D.unsettled||[]).find(x=>x.id===id); if(!e)return;
+  e[field]=(field==='total'||field==='paid'||field==='other')?(parseFloat(val)||0):val;
+  saveData();
+  renderUnsettledSummary();
+  var rem=document.getElementById('us-rem-'+id);
+  if(rem) rem.textContent=usRemaining(e);
+}
+function markUnsettledDone(id){
+  var e=(D.unsettled||[]).find(x=>x.id===id); if(!e)return;
+  if(!confirm('"'+e.name+'" اتصفى خلاص؟')) return;
+  e.done=true; e.doneAt=today();
+  saveData(); renderUnsettledPage();
+}
+function deleteUnsettled(id){
+  if(!confirm('تمسح السطر ده نهائي؟')) return;
+  D.unsettled=(D.unsettled||[]).filter(x=>x.id!==id);
+  saveData(); renderUnsettledPage();
+}
+function usRemaining(x){ return (x.total||0)-(x.paid||0)+(x.other||0); }
+function renderUnsettledSummary(){
+  var open=(D.unsettled||[]).filter(x=>!x.done), rem=0;
+  open.forEach(function(x){ rem+=usRemaining(x); });
+  document.getElementById('us-count').textContent=open.length;
+  document.getElementById('us-remaining').textContent=rem;
+}
+function renderUnsettledPage(){
+  var all=D.unsettled||[];
+  var open=all.filter(x=>!x.done).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+  var done=all.filter(x=>x.done).sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||''));
+  document.getElementById('us-tb').innerHTML=open.length?open.map(function(x){
+    return '<tr><td><input type="date" value="'+usEsc(x.date)+'" style="width:130px;" onchange="updateUnsettled(\''+x.id+'\',\'date\',this.value);renderUnsettledPage();"></td>'
+      +'<td>'+arDay(x.date)+'</td>'
+      +'<td><input type="text" value="'+usEsc(x.name)+'" oninput="updateUnsettled(\''+x.id+'\',\'name\',this.value)"></td>'
+      +'<td><input type="number" value="'+(x.total||'')+'" style="width:80px;" oninput="updateUnsettled(\''+x.id+'\',\'total\',this.value)"></td>'
+      +'<td><input type="number" value="'+(x.paid||'')+'" style="width:80px;" oninput="updateUnsettled(\''+x.id+'\',\'paid\',this.value)"></td>'
+      +'<td><input type="number" value="'+(x.other||'')+'" style="width:80px;" oninput="updateUnsettled(\''+x.id+'\',\'other\',this.value)"></td>'
+      +'<td style="font-weight:700;color:var(--red);" id="us-rem-'+x.id+'">'+usRemaining(x)+'</td>'
+      +'<td><button class="btn btn-sm" style="color:var(--green);border-color:var(--green);" onclick="markUnsettledDone(\''+x.id+'\')">✓ تم</button> '
+      +'<button class="btn btn-sm btn-red" onclick="deleteUnsettled(\''+x.id+'\')">حذف</button></td></tr>';
+  }).join(''):'<tr><td colspan="8" class="empty">مفيش حد ما صفاش 🎉</td></tr>';
+  document.getElementById('us-done-tb').innerHTML=done.length?done.map(function(x){
+    return '<tr><td>'+usEsc(x.date)+'</td><td>'+arDay(x.date)+'</td><td>'+usEsc(x.name)+'</td><td>'+(x.total||0)+'</td><td>'+usEsc(x.doneAt)+'</td>'
+      +'<td><button class="btn btn-sm btn-red" onclick="deleteUnsettled(\''+x.id+'\')">حذف</button></td></tr>';
+  }).join(''):'<tr><td colspan="6" class="empty">لسه مفيش</td></tr>';
+  renderUnsettledSummary();
 }
 
 // ===== تقرير التصفيات (صفحة لوحدها محمية بباسورد) =====
@@ -654,20 +789,23 @@ function renderSettleReport(){
     if(!x.date)return;
     var v=parseFloat(x.cashCount)||0;
     if(!v)return;
-    byDate[x.date]=(byDate[x.date]||0)+v;
+    var o=byDate[x.date]||(byDate[x.date]={day:0,night:0});
+    o[riderShift(x)]+=v;
   });
   var dates=Object.keys(byDate).sort(function(a,b){return b.localeCompare(a);});
   var tb=document.getElementById('settle-report-tb');
+  var gd=0,gn=0;
   if(!dates.length){
-    tb.innerHTML='<tr><td colspan="2" class="empty">لسه مفيش تصفيات متسجلة</td></tr>';
+    tb.innerHTML='<tr><td colspan="4" class="empty">لسه مفيش تصفيات متسجلة</td></tr>';
   }else{
     tb.innerHTML=dates.map(function(d){
-      return '<tr><td>'+d+'</td><td style="font-weight:700;color:var(--acc);">'+byDate[d]+'</td></tr>';
+      var o=byDate[d]; gd+=o.day; gn+=o.night;
+      return '<tr><td>'+d+'</td><td>'+o.day+'</td><td style="color:var(--purple);">'+o.night+'</td><td style="font-weight:700;color:var(--acc);">'+(o.day+o.night)+'</td></tr>';
     }).join('');
   }
-  var grand=0;
-  dates.forEach(function(d){ grand+=byDate[d]; });
-  document.getElementById('settle-report-grand').textContent=grand;
+  document.getElementById('settle-report-grand').textContent=gd+gn;
+  var gl=document.getElementById('settle-report-grand-split');
+  if(gl) gl.textContent='نهار: '+gd+' — ليل: '+gn;
 }
 
 // ===== ديون على الناس (ثابتة، مش مرتبطة بيوم معين) =====
