@@ -314,6 +314,16 @@ function hesabatDocRef(){
   // مسار منفصل عن فركة كعب عشان البيانات متتلخبطش مع بعض
   return dbFS.collection('users').doc(auth.currentUser.uid).collection('hesabat').doc('main');
 }
+var pulling=false;
+function rowCount(o){return (o.cashRows||[]).length+(o.riderRows||[]).length+(o.walletRows||[]).length+(o.debts||[]).length+(o.unsettled||[]).length;}
+function stashSnapshot(tag,obj){
+  try{
+    var list=JSON.parse(localStorage.getItem('hs_snaps')||'[]');
+    list.push({tag:tag,at:new Date().toISOString(),data:obj});
+    while(list.length>4)list.shift();
+    localStorage.setItem('hs_snaps',JSON.stringify(list));
+  }catch(e){}
+}
 function cloudPullOnce(){
   var ref=hesabatDocRef();
   if(!ref)return;
@@ -321,6 +331,32 @@ function cloudPullOnce(){
   ref.get().then(function(doc){
     if(doc.exists){
       var cloud=doc.data();
+      var localTs=localStorage.getItem('hs_local_ts')||'';
+      var cloudTs=cloud.updatedAt||'';
+      var localN=rowCount(D), cloudN=rowCount(cloud);
+      if(localTs && localTs>cloudTs && localN>0){
+        // الجهاز ده أحدث من السحابة
+        var ok=true;
+        if(cloudN>localN+5){
+          ok=confirm('السحابة فيها '+cloudN+' سطر والجهاز ده فيه '+localN+' بس.\nتعمل رفع للجهاز ده فوق السحابة؟\n(إلغاء = ناخد بيانات السحابة)');
+        }
+        if(ok){
+          stashSnapshot('cloud-before-push',cloud);
+          cloudPush();
+          setSyncStatus('☁️ متزامن (الجهاز أحدث)');
+          return;
+        }
+      }
+      if(!(localTs && localTs>cloudTs) && localN>cloudN+5){
+        if(confirm('الجهاز ده فيه '+localN+' سطر والسحابة فيها '+cloudN+' بس.\nتحتفظ ببيانات الجهاز وترفعها للسحابة؟\n(موافق = احتفظ ببيانات الجهاز، إلغاء = خد بيانات السحابة)')){
+          stashSnapshot('cloud-before-push',cloud);
+          cloudPush();
+          setSyncStatus('☁️ متزامن (بيانات الجهاز)');
+          return;
+        }
+      }
+      // السحابة هي اللي بتكسب: نحفظ نسخة من بيانات الجهاز الأول
+      if(localN>0)stashSnapshot('local-before-pull',{cashRows:D.cashRows,cashOpening:D.cashOpening,riderRows:D.riderRows,walletRows:D.walletRows,debts:D.debts,unsettled:D.unsettled});
       D.cashRows=cloud.cashRows||[];
       D.cashOpening=cloud.cashOpening||{};
       D.riderRows=cloud.riderRows||[];
@@ -328,10 +364,14 @@ function cloudPullOnce(){
       D.debts=cloud.debts||[];
       D.settleReportPass=cloud.settleReportPass||D.settleReportPass||'';
       D.unsettled=cloud.unsettled||D.unsettled||[];
+      pulling=true;
       suppressCloudPush=true;
       saveData();
+      pulling=false;
+      if(cloudTs)localStorage.setItem('hs_local_ts',cloudTs);
       renderAll();
       setSyncStatus('☁️ متزامن');
+      setTimeout(autoDailyBackup,1500);
     }else{
       cloudPush();
       setSyncStatus('☁️ متزامن (أول مرة)');
@@ -353,7 +393,7 @@ function cloudPush(){
   var payload={
     cashRows:D.cashRows,cashOpening:D.cashOpening,riderRows:D.riderRows,
     walletRows:D.walletRows,debts:D.debts,settleReportPass:D.settleReportPass,unsettled:D.unsettled,
-    updatedAt:new Date().toISOString()
+    updatedAt:(localStorage.getItem('hs_local_ts')||new Date().toISOString())
   };
   ref.set(payload).then(function(){
     setSyncStatus('☁️ متزامن');
@@ -405,9 +445,23 @@ function saveData(){
   localStorage.setItem('hs_debts',JSON.stringify(D.debts));
   localStorage.setItem('hs_settle_report_pass',D.settleReportPass||'');
   localStorage.setItem('hs_unsettled',JSON.stringify(D.unsettled||[]));
+  if(!pulling)localStorage.setItem('hs_local_ts',new Date().toISOString());
   scheduleCloudPush();
 }
 loadData();
+function autoDailyBackup(){
+  try{
+    var t=today();
+    if(localStorage.getItem('hs_auto_bk')===t)return;
+    if(!(D.cashRows||[]).length)return;
+    localStorage.setItem('hs_auto_bk',t);
+    var blob=new Blob([JSON.stringify(D)],{type:'application/json'});
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='حسابات_نسخة_تلقائية_'+t+'.json';
+    document.body.appendChild(a);a.click();a.remove();
+  }catch(e){}
+}
 
 // ===== حاسبة ضريبة التحويل =====
 function calcTransferFee(type, amount){
