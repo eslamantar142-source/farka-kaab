@@ -889,35 +889,111 @@ function userDocRef(){
   return dbFS.collection('users').doc(auth.currentUser.uid).collection('data').doc('main');
 }
 
+// ===== المزامنة: الأوردرات بتتخزن وثيقة لكل يوم (عشان حد فايربيس 1 ميجا للوثيقة) =====
+var pulling=false;
+var pushing=false, pushAgain=false;
+function dayKey(o){return (o&&o.date)||'0000-00-00';}
+function hashStr(str){var h=5381;for(var i=0;i<str.length;i++){h=((h<<5)+h+str.charCodeAt(i))|0;}return h+'_'+str.length;}
+function groupDays(arr){var m={};(arr||[]).forEach(function(o){var k=dayKey(o);(m[k]=m[k]||[]).push(o);});return m;}
+function getPushed(){try{return JSON.parse(localStorage.getItem('fk6_pushed_days')||'{}');}catch(e){return {};}}
+function setPushed(m){try{localStorage.setItem('fk6_pushed_days',JSON.stringify(m));}catch(e){}}
+function ordersColRef(){if(!auth.currentUser)return null;return dbFS.collection('users').doc(auth.currentUser.uid).collection('orders');}
+function mergeArr(local,cloud){
+  var out=(local||[]).slice(),seen={};
+  out.forEach(function(x){seen[(x&&x.id)||JSON.stringify(x)]=1;});
+  (cloud||[]).forEach(function(x){var k=(x&&x.id)||JSON.stringify(x);if(!seen[k]){seen[k]=1;out.push(x);}});
+  return out;
+}
+function describeErr(e){
+  var c=(e&&e.code)||'';
+  if(c==='unavailable'||c==='deadline-exceeded'||(typeof navigator!=='undefined'&&navigator.onLine===false)) return '⚠️ مفيش نت - هيتزامن لما يرجع';
+  if(c==='permission-denied') return '⚠️ فايربيس رافض الحفظ (قواعد الأمان)';
+  if(c==='invalid-argument'||/too large|exceeds/i.test((e&&e.message)||'')) return '⚠️ حجم البيانات كبير على فايربيس';
+  return '⚠️ فشل الرفع ('+(c||'خطأ')+')';
+}
 function cloudPullOnce(){
-  var ref=userDocRef();
-  if(!ref)return;
+  var ref=userDocRef(), col=ordersColRef();
+  if(!ref||!col)return;
   setSyncStatus('⏳ بيجيب بياناتك...');
-  ref.get().then(function(doc){
-    if(doc.exists){
-      var cloud=doc.data();
-      D.orders=cloud.orders||[];
-      D.customers=cloud.customers||{};
-      D.riders=cloud.riders||[];
-      D.complaints=cloud.complaints||[];
-      D.streets=cloud.streets||D.streets;
-      D.extraCats=cloud.extraCats||[];
-      D.settlements=cloud.settlements||[];
-      D.wallet=cloud.wallet||[];
-      D.invoices=cloud.invoices||[];
-      D.cashDrawer=cloud.cashDrawer||[];
-      D.cashDrawerOpening=cloud.cashDrawerOpening||{};
-      D.settings=Object.assign({},D.settings,cloud.settings||{});
-      suppressCloudPush=true;
-      saveData();
-      fullRerender();
-      setSyncStatus('☁️ متزامن');
-    }else{
-      cloudPush();
-      setSyncStatus('☁️ متزامن (أول مرة)');
+  Promise.all([ref.get(), col.get()]).then(function(res){
+    var doc=res[0], snap=res[1];
+    var cloud=doc.exists?doc.data():null;
+    var cloudDays={};
+    snap.forEach(function(d){var v=d.data()||{};cloudDays[d.id]=v.orders||[];});
+    var localDays=groupDays(D.orders);
+    var pushed=getPushed();
+    // أوردرات قديمة كانت متخزنة جوه الوثيقة الرئيسية (قبل التقسيم)
+    var legacy=(cloud&&cloud.orders)||[];
+    if(legacy.length && !Object.keys(pushed).length){
+      var lg=groupDays(legacy);
+      Object.keys(lg).forEach(function(k){
+        var have={};
+        (localDays[k]||[]).forEach(function(o){have[o.id]=1;});
+        (cloudDays[k]||[]).forEach(function(o){have[o.id]=1;});
+        var add=lg[k].filter(function(o){return !have[o.id];});
+        if(add.length) cloudDays[k]=(cloudDays[k]||[]).concat(add);
+      });
     }
+    var all={};
+    Object.keys(cloudDays).concat(Object.keys(localDays)).forEach(function(k){all[k]=1;});
+    var merged=[];
+    Object.keys(all).forEach(function(k){
+      var L=localDays[k], C=cloudDays[k], res2=null;
+      if(L&&!C) res2=L;
+      else if(!L&&C) res2=(pushed[k]!==undefined)?null:C;
+      else{
+        var lh=hashStr(JSON.stringify(L));
+        if(lh===pushed[k]) res2=C;
+        else{
+          var ids={};L.forEach(function(o){ids[o.id]=1;});
+          res2=L.concat(C.filter(function(o){return !ids[o.id];}));
+        }
+      }
+      if(res2) merged=merged.concat(res2);
+    });
+    D.orders=merged;
+    // باقي البيانات
+    if(cloud){
+      var localTs=localStorage.getItem('fk6_local_ts')||'';
+      var cloudTs=cloud.updatedAt||'';
+      var localWins=(!localTs)||(localTs>cloudTs);
+      if(localWins){
+        D.customers=Object.assign({},cloud.customers||{},D.customers||{});
+        D.riders=mergeArr(D.riders,cloud.riders);
+        D.complaints=mergeArr(D.complaints,cloud.complaints);
+        D.settlements=mergeArr(D.settlements,cloud.settlements);
+        D.wallet=mergeArr(D.wallet,cloud.wallet);
+        D.invoices=mergeArr(D.invoices,cloud.invoices);
+        D.cashDrawer=mergeArr(D.cashDrawer,cloud.cashDrawer);
+        D.cashDrawerOpening=Object.assign({},cloud.cashDrawerOpening||{},D.cashDrawerOpening||{});
+        D.extraCats=mergeArr(D.extraCats,cloud.extraCats);
+        D.streets=mergeArr(D.streets,cloud.streets);
+        D.settings=Object.assign({},cloud.settings||{},D.settings||{});
+      }else{
+        D.customers=cloud.customers||{};
+        D.riders=cloud.riders||[];
+        D.complaints=cloud.complaints||[];
+        D.streets=cloud.streets||D.streets;
+        D.extraCats=cloud.extraCats||[];
+        D.settlements=cloud.settlements||[];
+        D.wallet=cloud.wallet||[];
+        D.invoices=cloud.invoices||[];
+        D.cashDrawer=cloud.cashDrawer||[];
+        D.cashDrawerOpening=cloud.cashDrawerOpening||{};
+        D.settings=Object.assign({},D.settings,cloud.settings||{});
+        try{localStorage.setItem('fk6_local_ts',cloudTs);}catch(e){}
+      }
+    }
+    pulling=true;
+    suppressCloudPush=true;
+    saveData();
+    pulling=false;
+    fullRerender();
+    setTimeout(autoDailyBackup,2000);
+    return cloudPush();
   }).catch(function(e){
-    setSyncStatus('⚠️ شغال محلي - هيتزامن لما النت يرجع');
+    console.error('cloud pull failed',e);
+    setSyncStatus(describeErr(e));
   });
 }
 
@@ -929,18 +1005,63 @@ function scheduleCloudPush(){
   cloudPushTimer=setTimeout(cloudPush,1200);
 }
 function cloudPush(){
-  var ref=userDocRef();
-  if(!ref)return;
+  var ref=userDocRef(), col=ordersColRef();
+  if(!ref||!col)return Promise.resolve();
+  if(pushing){pushAgain=true;return Promise.resolve();}
+  pushing=true;
+  var days=groupDays(D.orders);
+  var pushed=getPushed();
+  var newPushed=Object.assign({},pushed);
+  var ops=[];
+  Object.keys(days).forEach(function(k){
+    var h=hashStr(JSON.stringify(days[k]));
+    if(pushed[k]!==h) ops.push({k:k,h:h,arr:days[k]});
+  });
+  Object.keys(pushed).forEach(function(k){if(!days[k]) ops.push({k:k,del:true});});
+  var ts=localStorage.getItem('fk6_local_ts')||new Date().toISOString();
   var payload={
-    orders:D.orders,customers:D.customers,riders:D.riders,complaints:D.complaints,
+    customers:D.customers,riders:D.riders,complaints:D.complaints,
     streets:D.streets,extraCats:D.extraCats,settlements:D.settlements,wallet:D.wallet,invoices:D.invoices,cashDrawer:D.cashDrawer,cashDrawerOpening:D.cashDrawerOpening,
-    settings:D.settings,updatedAt:new Date().toISOString()
+    settings:D.settings,updatedAt:ts
   };
-  ref.set(payload).then(function(){
+  var p=Promise.resolve();
+  for(var i=0;i<ops.length;i+=400){
+    (function(chunk){
+      p=p.then(function(){
+        var b=dbFS.batch();
+        chunk.forEach(function(op){
+          var dr=col.doc(op.k);
+          if(op.del) b.delete(dr); else b.set(dr,{date:op.k,orders:op.arr,updatedAt:ts});
+        });
+        return b.commit().then(function(){
+          chunk.forEach(function(op){if(op.del) delete newPushed[op.k]; else newPushed[op.k]=op.h;});
+          setPushed(newPushed);
+        });
+      });
+    })(ops.slice(i,i+400));
+  }
+  return p.then(function(){return ref.set(payload);}).then(function(){
     setSyncStatus('☁️ متزامن');
   }).catch(function(e){
-    setSyncStatus('⚠️ مفيش نت - هيتزامن تلقائي لما يرجع');
+    console.error('cloud push failed',e);
+    setSyncStatus(describeErr(e));
+  }).then(function(){
+    pushing=false;
+    if(pushAgain){pushAgain=false;cloudPush();}
   });
+}
+function autoDailyBackup(){
+  try{
+    var t=today();
+    if(localStorage.getItem('fk6_auto_bk')===t)return;
+    if(!(D.orders||[]).length)return;
+    localStorage.setItem('fk6_auto_bk',t);
+    var blob=new Blob([JSON.stringify(D)],{type:'application/json'});
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='فركة_كعب_نسخة_تلقائية_'+t+'.json';
+    document.body.appendChild(a);a.click();a.remove();
+  }catch(e){}
 }
 
 function fullRerender(){
@@ -1007,14 +1128,16 @@ function saveData(){
   localStorage.setItem('fk6_streets',JSON.stringify(D.streets));
   localStorage.setItem('fk6_excats',JSON.stringify(D.extraCats));
   localStorage.setItem('fk6_settings',JSON.stringify(D.settings));
+  if(!pulling)localStorage.setItem('fk6_local_ts',new Date().toISOString());
   scheduleCloudPush();
 }
 loadData();
 
 // ===== Helpers =====
-function today(){return new Date().toISOString().slice(0,10);}
-function thisMonth(){return new Date().toISOString().slice(0,7);}
-function thisYear(){return new Date().toISOString().slice(0,4);}
+function localYMD(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function today(){return localYMD(new Date());}
+function thisMonth(){return today().slice(0,7);}
+function thisYear(){return today().slice(0,4);}
 function debounce(fn,ms){
   var t;
   return function(){
